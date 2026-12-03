@@ -1,0 +1,5 @@
+logs/
+node_modules/
+.DS_Store
+# Propre à chaque machine : voir projects.example.json.
+projects.json

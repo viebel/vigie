@@ -1,0 +1,16 @@
+{
+  "root": "~/projects",
+  "projects": [
+    { "name": "my-next-app", "servers": [{ "port": 3000, "host": "my-next-app.localhost", "cmd": "npm run dev" }] },
+    { "name": "my-astro-site", "servers": [{ "port": 4321, "host": "my-astro-site.localhost", "cmd": "npm run dev" }] },
+    {
+      "name": "two-apps",
+      "servers": [
+        { "name": "site", "port": 3001, "host": "two-apps.localhost", "cmd": "npm run dev" },
+        { "name": "admin", "port": 3002, "host": "two-apps-admin.localhost", "cmd": "npm run dev:admin" }
+      ]
+    },
+    { "name": "a-library" },
+    { "name": "elsewhere", "dir": "~/code/elsewhere", "servers": [{ "port": 4000, "host": "elsewhere.localhost", "cmd": "bundle exec jekyll serve --port 4000" }] }
+  ]
+}

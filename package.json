@@ -1,0 +1,12 @@
+{
+  "name": "vigie",
+  "private": true,
+  "description": "Vigie, a local control tower for the projects in ~/prj: dev servers and git.",
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "start": "node server.mjs"
+  }
+}
