@@ -109,3 +109,7 @@ Vigie starts processes and writes to your repositories, so:
 - it rejects any `Host` header other than `localhost`, `127.0.0.1` or `vigie.localhost`, which blocks DNS rebinding;
 - every action (`POST`) requires an `X-Vigie: 1` header, which another site cannot send without a CORS permission Vigie never grants;
 - it runs only the commands written in `projects.json`, never one sent by the page.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

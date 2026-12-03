@@ -1,7 +1,8 @@
 {
   "name": "vigie",
   "private": true,
-  "description": "Vigie, a local control tower for the projects in ~/prj: dev servers and git.",
+  "license": "MIT",
+  "description": "A local control tower for your projects: dev servers and git.",
   "type": "module",
   "engines": {
     "node": ">=26"
