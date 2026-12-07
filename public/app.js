@@ -30,6 +30,7 @@
       if (key.startsWith("on")) el.addEventListener(key.slice(2), value);
       else if (key === "class") el.className = value;
       else if (key === "text") el.textContent = value;
+      else if (key === "tip") el.dataset.tip = value;
       else if (key in el && typeof el[key] !== "object") el[key] = value;
       else el.setAttribute(key, value === true ? "" : value);
     }
@@ -55,7 +56,10 @@
     down: '<path d="M8 3v9.5M4 8.7l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
     fetch: '<path d="M8 2.5v8M4.8 7.6 8 10.8l3.2-3.2M3 13.5h10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
     commit: '<g fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="2.6"/><path d="M1.5 8h3.9M10.6 8h3.9"/></g>',
+    gear: '<path d="M6.9 1.6h2.2l.4 1.8 1.2.6 1.6-1 1.5 1.6-1 1.5.5 1.2 1.8.4v2.2l-1.8.4-.5 1.2 1 1.6-1.5 1.5-1.6-1-1.2.5-.4 1.8H6.9l-.4-1.8-1.2-.5-1.6 1-1.5-1.5 1-1.6-.5-1.2-1.8-.4V6.9l1.8-.4.5-1.2-1-1.5 1.5-1.6 1.6 1 1.2-.6z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><circle cx="8" cy="8" r="2.1" fill="none" stroke="currentColor" stroke-width="1.2"/>',
     history: '<g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="6"/><path d="M8 4.6V8l2.4 1.6"/></g>',
+    eye: '<g fill="none" stroke="currentColor" stroke-width="1.3"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z" stroke-linejoin="round"/><circle cx="8" cy="8" r="2"/></g>',
+    "eye-off": '<g fill="none" stroke="currentColor" stroke-width="1.3"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z" stroke-linejoin="round"/><circle cx="8" cy="8" r="2"/><path d="m2.5 13.5 11-11" stroke-linecap="round"/></g>',
   };
   function icon(name, cls = "") {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -65,6 +69,45 @@
     svg.innerHTML = ICONS[name];
     return svg;
   }
+
+  /** Bouton sans texte : l’icône seule. Pas d’infobulle sauf `tip`. */
+  function iconButton(name, label, attrs = {}, size = "") {
+    const cls = ["square", attrs.class].filter(Boolean).join(" ");
+    return h("button", { ...attrs, class: cls, "aria-label": label }, icon(name, size));
+  }
+
+  /* Infobulle maison, à la manière des bulles d’aide de macOS. Jamais l’attribut `title` :
+     l’infobulle native du navigateur trahit la page web, et elle tarde. On écrit `tip: "…"` dans h(),
+     et seulement quand la bulle apprend quelque chose qui n’est pas déjà à l’écran. */
+  const tip = { el: null, target: null, timer: null };
+  function hideTip() {
+    clearTimeout(tip.timer);
+    tip.target = null;
+    tip.el?.classList.remove("show");
+  }
+  function showTip() {
+    const target = tip.target;
+    if (!target?.isConnected) return hideTip();
+    tip.el ??= document.body.appendChild(h("div", { id: "tip", role: "tooltip" }));
+    tip.el.textContent = target.dataset.tip;
+    const r = target.getBoundingClientRect();
+    const w = tip.el.offsetWidth, ht = tip.el.offsetHeight;
+    const left = Math.min(Math.max(6, r.left + r.width / 2 - w / 2), innerWidth - w - 6);
+    const top = r.bottom + 6 + ht <= innerHeight - 6 ? r.bottom + 6 : r.top - 6 - ht;
+    tip.el.style.left = `${left}px`;
+    tip.el.style.top = `${top}px`;
+    tip.el.classList.add("show");
+  }
+  document.addEventListener("pointerover", (event) => {
+    const target = event.target.closest?.("[data-tip]");
+    if (target === tip.target) return;
+    const shown = tip.el?.classList.contains("show");
+    hideTip();
+    if (!target) return;
+    tip.target = target;
+    tip.timer = setTimeout(showTip, shown ? 0 : 150);
+  });
+  for (const type of ["pointerdown", "keydown", "wheel", "blur"]) window.addEventListener(type, hideTip, true);
 
   /** Remplace le contenu de `el` seulement s'il diffère : rien ne clignote, aucun clic ne se perd. */
   function swap(el, ...nodes) {
@@ -89,7 +132,6 @@
     loaded: false,
     route: { project: null, tab: "summary" },
     filter: "all",
-    search: "",
     pending: new Set(),
     outputs: new Map(),
   };
@@ -130,6 +172,28 @@
   }
   const plural = (n, one, many = one + "s") => `${n} ${n > 1 ? many : one}`;
 
+  /* ——— Consommation ——— */
+
+  function bytes(n) {
+    if (n >= 1024 ** 3) return `${(n / 1024 ** 3).toFixed(n >= 10 * 1024 ** 3 ? 0 : 1)} GB`;
+    if (n >= 1024 ** 2) return `${Math.round(n / 1024 ** 2)} MB`;
+    return `${Math.round(n / 1024)} KB`;
+  }
+  /** Le %CPU de `ps` : 100 % = un cœur plein. */
+  const cpuText = (cpu) => `${cpu >= 10 ? Math.round(cpu) : cpu.toFixed(1).replace(/\.0$/, "")}% CPU`;
+  /** Au-delà, la consommation est en orange : un serveur de dev qui grossit ou qui tourne à vide. */
+  const heavy = (u) => u.memory >= 2 * 1024 ** 3 || u.cpu >= 50;
+  const usageTitle = (u) => `${plural(u.processes, "process", "processes")}, ${bytes(u.memory)} of memory, ${cpuText(u.cpu)} (average over the last minute)`;
+  function usageText(u, cls = "", { allCpu = false } = {}) {
+    if (!u) return null;
+    // Au repos, un serveur de dev est à ~0 % de CPU : le chiffre n'apparaît que s'il travaille
+    // (sauf pour le total de l'Overview, qui le montre toujours).
+    const cpu = allCpu || u.cpu >= 5 ? [h("span", { class: "sep" }, "·"), cpuText(u.cpu)] : null;
+    return h("span", { class: `usage ${heavy(u) ? "warn-text" : cls}`.trim(), tip: usageTitle(u) }, bytes(u.memory), cpu);
+  }
+  const totalUsage = (projects) =>
+    projects.reduce((t, p) => (p.usage ? { cpu: t.cpu + p.usage.cpu, memory: t.memory + p.usage.memory, processes: t.processes + p.usage.processes } : t), { cpu: 0, memory: 0, processes: 0 });
+
   function projectStatus(p) {
     if (p.servers.some((s) => s.state === "busy" || s.state === "crashed")) return "bad";
     if (p.strays.length) return "warn";
@@ -142,7 +206,7 @@
   function stateText(s) {
     switch (s.state) {
       case "running":
-        return `Running${s.uptime != null ? ` for ${since(s.uptime)}` : ""}${s.byVigie ? ", started by Vigie" : ""}`;
+        return `${s.uptime != null ? since(s.uptime) : "Running"}${s.byVigie ? ", started by Vigie" : ""}`;
       case "starting":
         return "Starting…";
       case "crashed":
@@ -155,11 +219,28 @@
   }
   const stateClass = (s) => (s.state === "busy" || s.state === "crashed" ? "bad-text" : s.state === "starting" ? "warn-text" : "muted");
 
+  /* Projets masqués : un choix d’affichage de cette page, gardé dans le navigateur, pas dans projects.json.
+     Un projet masqué reparaît, estompé, tant qu’un de ses serveurs tourne : rien ne tourne sans se voir. */
+  const hidden = new Set(JSON.parse(localStorage.getItem("vigie.hidden") ?? "[]"));
+  const running = (p) => p.servers.some(isOn) || p.strays.length > 0;
+  const shown = (p) => !hidden.has(p.name) || running(p);
+  /** La barre latérale, et l’ordre des flèches ↑↓ : le projet ouvert y figure même masqué. */
+  const sidebarProjects = () => store.projects.filter((p) => shown(p) || p.name === store.route.project);
+  function setHidden(project, value) {
+    if (value) hidden.add(project.name);
+    else hidden.delete(project.name);
+    localStorage.setItem("vigie.hidden", JSON.stringify([...hidden].sort()));
+    toast(value ? `${project.name} is hidden.` : `${project.name} is back in the sidebar.`);
+    render();
+  }
+  const projectName = (p) => h("span", { class: hidden.has(p.name) ? "name dimmed" : "name" }, p.name);
+
   const filters = {
-    all: { label: "All", test: () => true },
-    running: { label: "Running", test: (p) => p.servers.some(isOn) || p.strays.length > 0 },
-    dirty: { label: "Uncommitted", test: (p) => (store.git[p.name]?.files?.length ?? 0) > 0 },
-    sync: { label: "Out of sync", test: (p) => Boolean(store.git[p.name]?.ahead || store.git[p.name]?.behind) },
+    all: { label: "All", test: shown },
+    running: { label: "Running", test: running },
+    dirty: { label: "Uncommitted", test: (p) => shown(p) && (store.git[p.name]?.files?.length ?? 0) > 0 },
+    sync: { label: "Out of sync", test: (p) => shown(p) && Boolean(store.git[p.name]?.ahead || store.git[p.name]?.behind) },
+    hidden: { label: "Hidden", test: (p) => hidden.has(p.name) },
   };
 
   /* ——— Actions ——— */
@@ -257,7 +338,7 @@
   function readRoute() {
     const [, kind, name, tab] = location.hash.split("/");
     if (kind === "p" && name) store.route = { project: decodeURIComponent(name), tab: TABS.some(([t]) => t === tab) ? tab : "summary" };
-    else store.route = { project: null, tab: "summary" };
+    else store.route = { project: null, tab: "summary", settings: kind === "settings" };
   }
   function go(project, tab = "summary") {
     location.hash = project ? `#/p/${enc(project)}/${tab}` : "#/";
@@ -267,49 +348,64 @@
 
   function renderNav() {
     const nav = $("nav");
-    const query = store.search.trim().toLowerCase();
-    const items = store.projects.filter((p) => !query || p.name.toLowerCase().includes(query));
     const overview = h(
       "a",
-      { class: "nav-item", href: "#/", "aria-current": store.route.project ? null : "page" },
+      { class: "nav-item", href: "#/", "aria-current": store.route.project || store.route.settings ? null : "page" },
       icon("grid"),
       h("span", { class: "name" }, "Overview"),
+    );
+    const settings = h(
+      "a",
+      { class: "nav-item", href: "#/settings", "aria-current": store.route.settings ? "page" : null },
+      icon("gear"),
+      h("span", { class: "name" }, "Settings"),
     );
     swap(
       nav,
       overview,
-      h("div", { class: "nav-title" }, "Projects"),
-      items.length
-        ? items.map((p) => {
-            const st = store.git[p.name];
-            const changes = st?.files?.length ?? 0;
-            return h(
-              "a",
-              {
-                class: "nav-item",
-                href: `#/p/${enc(p.name)}/${store.route.project ? store.route.tab : "summary"}`,
-                "aria-current": store.route.project === p.name ? "page" : null,
-                title: pretty(p.dir),
-              },
-              h("span", { class: `dot ${projectStatus(p)}` }),
-              h("span", { class: "name" }, p.name),
-              st?.ahead ? h("span", { class: "badge blue", title: `${plural(st.ahead, "commit")} to push` }, `↑${st.ahead}`) : null,
-              changes ? h("span", { class: "badge", title: `${plural(changes, "changed file")}` }, changes) : null,
-            );
-          })
-        : h("div", { class: "nav-empty" }, "No matching project."),
-    );
-  }
-
-  function renderFoot() {
-    const running = store.projects.flatMap((p) => p.servers).filter((s) => s.state === "running").length;
-    const dirty = store.projects.filter(filters.dirty.test).length;
-    const problems = store.projects.filter((p) => ["bad", "warn"].includes(projectStatus(p))).length;
-    swap(
-      $("foot"),
-      h("div", {}, h("b", {}, running), ` server${running > 1 ? "s" : ""} running`),
-      h("div", {}, h("b", {}, dirty), ` repo${dirty > 1 ? "s" : ""} with uncommitted changes`),
-      problems ? h("div", { class: "warn-text" }, h("b", { class: "warn-text" }, problems), ` project${problems > 1 ? "s" : ""} need${problems > 1 ? "" : "s"} attention`) : null,
+      settings,
+      h("div", { class: "nav-separator" }),
+      sidebarProjects().map((p) => {
+        const st = store.git[p.name];
+        const changes = st?.files?.length ?? 0;
+        const on = p.servers.filter(isOn);
+        const restarting = on.some((s) => isPending("server", s.id));
+        return h(
+          "a",
+          {
+            class: "nav-item",
+            href: `#/p/${enc(p.name)}/${store.route.project ? store.route.tab : "summary"}`,
+            "aria-current": store.route.project === p.name ? "page" : null,
+          },
+          h("span", { class: `dot ${projectStatus(p)}` }),
+          projectName(p),
+          on.length
+            ? h(
+                "button",
+                {
+                  class: "plain restart",
+                  "aria-label": `Restart ${p.name}`,
+                  disabled: restarting,
+                  onclick: (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    for (const s of on) serverAction(p, s, "restart");
+                  },
+                },
+                icon("restart", "sm"),
+              )
+            : null,
+          h(
+            "span",
+            { class: "marks" },
+            changes
+              ? h("span", { class: "mark uncommitted", tip: "Uncommitted changes", "aria-label": "Uncommitted changes" })
+              : st?.ahead
+                ? h("span", { class: "mark unpushed", tip: "Commits to push", "aria-label": "Commits to push" })
+                : null,
+          ),
+        );
+      }),
     );
   }
 
@@ -327,37 +423,42 @@
     const who = project.servers.length > 1 ? ` ${server.label}` : "";
     if (mode === "icon") {
       return on
-        ? h("button", { class: "round", title: `Stop${who}`, disabled: busy, onclick: () => serverAction(project, server, "stop") }, icon("stop", "sm"))
-        : h("button", { class: "round primary", title: why ?? `Start${who}`, disabled: busy || blocked, onclick: () => serverAction(project, server, "start") }, icon("play", "sm"));
+        ? [
+            h("button", { class: "round", "aria-label": `Restart${who}`, disabled: busy, onclick: () => serverAction(project, server, "restart") }, icon("restart", "sm")),
+            h("button", { class: "round", "aria-label": `Stop${who}`, disabled: busy, onclick: () => serverAction(project, server, "stop") }, icon("stop", "sm")),
+          ]
+        :h("button", { class: "round", tip: why, disabled: busy || blocked, onclick: () => serverAction(project, server, "start") }, icon("play", "sm"));
     }
-    const name = mode === "compact" ? who : "";
     return [
       on && mode === "full"
-        ? h("button", { class: "plain", title: "Restart", disabled: busy, onclick: () => serverAction(project, server, "restart") }, icon("restart"))
+        ? h("button", { class: "plain", disabled: busy, onclick: () => serverAction(project, server, "restart") }, icon("restart"))
         : null,
       on
-        ? h("button", { disabled: busy, onclick: () => serverAction(project, server, "stop") }, icon("stop", "sm"), busy ? "Stopping…" : `Stop${name}`)
-        : h(
-            "button",
-            { class: "primary", disabled: busy || blocked, title: why, onclick: () => serverAction(project, server, "start") },
-            icon("play", "sm"),
-            busy ? "Starting…" : `Start${name}`,
-          ),
+        ? iconButton("stop", busy ? "Stopping…" : `Stop${who}`, { disabled: busy, onclick: () => serverAction(project, server, "stop") }, "sm")
+        : iconButton("play", busy ? "Starting…" : `Start${who}`, { disabled: busy || blocked, tip: why, onclick: () => serverAction(project, server, "start") }, "sm"),
     ];
   }
 
   function renderToolbar() {
     const bar = $("toolbar");
     const project = store.route.project && projectByName(store.route.project);
+    if (store.route.settings) {
+      swap(bar, h("div", { class: "title" }, h("h1", {}, "Settings")));
+      return;
+    }
     if (!project) {
-      const running = store.projects.flatMap((p) => p.servers).filter((s) => s.state === "running").length;
+      const total = totalUsage(store.projects);
       swap(
         bar,
-        h("div", { class: "title" }, h("h1", {}, "Overview"), h("div", { class: "subtitle" }, `${plural(store.projects.length, "project")} · ${plural(running, "server")} running`)),
+        h(
+          "div",
+          { class: "title" },
+          h("div", { class: "title-line" }, h("h1", {}, "Overview"), total.processes ? usageText(total, "muted", { allCpu: true }) : null),
+        ),
         h(
           "div",
           { class: "segmented", role: "group", "aria-label": "Filtrer" },
-          Object.entries(filters).map(([key, f]) =>
+          Object.entries(filters).filter(([key]) => key !== "hidden" || hidden.size).map(([key, f]) =>
             h(
               "button",
               { "aria-pressed": String(store.filter === key), onclick: () => ((store.filter = key), render()) },
@@ -366,7 +467,7 @@
             ),
           ),
         ),
-        h("div", { class: "actions" }, h("button", { class: "plain", title: "Refresh (⌘R)", onclick: refreshAll }, icon("refresh"))),
+        h("div", { class: "actions" }, h("button", { class: "plain", onclick: refreshAll }, icon("refresh"))),
       );
       return;
     }
@@ -378,7 +479,7 @@
         "div",
         { class: "title" },
         h("h1", {}, project.name),
-        h("div", { class: "subtitle" }, pretty(project.dir), st?.branch ? [" · ", icon("branch"), st.branch] : null),
+        h("div", { class: "subtitle" }, pretty(project.dir), st?.branch ? [" · ", icon("branch"), st.branch] : null, project.usage ? [" · ", usageText(project.usage)] : null),
       ),
       h(
         "div",
@@ -396,7 +497,7 @@
         "div",
         { class: "actions" },
         project.servers.length === 1 && isOn(project.servers[0])
-          ? h("button", { class: "plain", title: `Open https://${project.servers[0].host}`, onclick: () => window.open(`https://${project.servers[0].host}`, "_blank", "noopener") }, icon("open"))
+          ? h("button", { class: "plain", tip: `Open https://${project.servers[0].host}`, onclick: () => window.open(`https://${project.servers[0].host}`, "_blank", "noopener") }, icon("open"))
           : null,
         project.servers.map((s) => serverButtons(project, s, "compact")),
       ),
@@ -405,7 +506,12 @@
 
   /* ——— Vue d’ensemble ——— */
 
+  /** Sous le filtre Hidden, chaque ligne réaffiche son projet d’un clic. */
+  const showButton = (p) =>
+    store.filter === "hidden" ? h("button", { class: "round", tip: "Show in the sidebar again", onclick: () => setHidden(p, false) }, icon("eye", "sm")) : null;
+
   function renderOverview(view) {
+    if (store.filter === "hidden" && !hidden.size) store.filter = "all";
     const rows = store.projects.filter(filters[store.filter].test);
     if (!rows.length) {
       swap(view, empty("check", "Nothing here", "No project matches this filter."));
@@ -419,7 +525,7 @@
         h(
           "thead",
           {},
-          h("tr", {}, ["Project", "Server", "Status", "Branch", "Changes", "Sync", ""].map((t) => h("th", {}, t))),
+          h("tr", {}, ["Project", "Server", "Status", "Resources", "Branch", "Changes", "Sync", ""].map((t) => h("th", {}, t))),
         ),
         h(
           "tbody",
@@ -430,7 +536,7 @@
             return h(
               "tr",
               { onclick: () => go(p.name) },
-              h("td", {}, h("div", { class: "proj" }, h("span", { class: `dot ${projectStatus(p)}` }), p.name)),
+              h("td", {}, h("div", { class: "proj" }, h("span", { class: `dot ${projectStatus(p)}` }), projectName(p))),
               h(
                 "td",
                 {},
@@ -461,13 +567,29 @@
                   p.strays.map((x) => h("div", { class: "line warn-text" }, icon("warn", "sm"), `also on port ${x.port}`)),
                 ),
               ),
+              h(
+                "td",
+                {},
+                h(
+                  "div",
+                  { class: "stack" },
+                  p.servers.length ? p.servers.map((s) => h("div", { class: "line" }, usageText(s.usage))) : h("div", { class: "line" }),
+                  p.strays.map((x) => h("div", { class: "line" }, usageText(x.usage))),
+                ),
+              ),
               h("td", {}, h("div", { class: "line mono" }, st?.branch ?? h("span", { class: "muted" }, st?.error ? "no repo" : ""))),
               h("td", {}, h("div", { class: "line" }, changes ? h("span", { class: "warn-text" }, plural(changes, "file")) : st?.error ? "" : h("span", { class: "muted" }, "clean"))),
               h("td", {}, h("div", { class: "line" }, syncText(st))),
               h(
                 "td",
                 { onclick: (e) => e.stopPropagation() },
-                h("div", { class: "stack" }, p.servers.map((s) => h("div", { class: "line end" }, serverButtons(p, s, "icon")))),
+                h(
+                  "div",
+                  { class: "stack" },
+                  p.servers.length
+                    ? p.servers.map((s, i) => h("div", { class: "line end" }, i === 0 ? showButton(p) : null, serverButtons(p, s, "icon")))
+                    : h("div", { class: "line end" }, showButton(p)),
+                ),
               ),
             );
           }),
@@ -482,7 +604,7 @@
     if (!st.ahead && !st.behind) return h("span", { class: "muted" }, "up to date");
     return h(
       "span",
-      { class: "blue-text", title: `${plural(st.ahead, "commit")} to push, ${st.behind} to pull` },
+      { class: "blue-text" },
       st.ahead ? `↑${st.ahead} ` : "",
       st.behind ? `↓${st.behind}` : "",
     );
@@ -511,9 +633,9 @@
             "div",
             { class: "text" },
             h("strong", {}, `A ${project.name} server is running on port ${stray.port}, which is not its own.`),
-            `Two dev servers on the same folder corrupt each other’s build: stop this one before starting another. (pid ${stray.pid}${stray.uptime != null ? `, running for ${since(stray.uptime)}` : ""})`,
+            `Two dev servers on the same folder corrupt each other’s build: stop this one before starting another. (pid ${stray.pid}${stray.uptime != null ? `, running for ${since(stray.uptime)}` : ""}${stray.usage ? `, ${bytes(stray.usage.memory)}` : ""})`,
           ),
-          h("button", { disabled: busy, onclick: () => stopStray(project, stray.port) }, icon("stop", "sm"), busy ? "Stopping…" : `Stop port ${stray.port}`),
+          iconButton("stop", busy ? "Stopping…" : `Stop port ${stray.port}`, { disabled: busy, onclick: () => stopStray(project, stray.port) }, "sm"),
         ),
       );
     }
@@ -546,13 +668,20 @@
                 h(
                   "div",
                   { class: "buttons" },
-                  h("button", { class: "plain", title: "Show log", onclick: () => ((ui(project.name).logServer = s.id), go(project.name, "log")) }, icon("terminal")),
+                  h("button", { class: "plain", tip: "Show log", onclick: () => ((ui(project.name).logServer = s.id), go(project.name, "log")) }, icon("terminal")),
                   serverButtons(project, s),
                 ),
               ),
               row("Port", h("span", { class: "mono selectable" }, s.port)),
               row("Command", h("span", { class: "mono selectable" }, s.cmd)),
               s.pid && s.state !== "stopped" ? row("Process", h("span", { class: "mono selectable" }, s.pid)) : null,
+              s.usage
+                ? row(
+                    "Resources",
+                    usageText(s.usage),
+                    h("span", { class: "muted" }, ` — ${plural(s.usage.processes, "process", "processes")}`),
+                  )
+                : null,
             ),
           ),
         ),
@@ -576,9 +705,9 @@
                 "div",
                 { style: "display:flex;align-items:center;gap:10px" },
                 h("span", { style: "flex:1" }, syncText(st)),
-                h("button", { disabled: gitBusy, onclick: () => gitAction(project, "fetch") }, icon("fetch", "sm"), "Fetch"),
-                h("button", { disabled: gitBusy || !st.upstream, onclick: () => gitAction(project, "pull") }, icon("down", "sm"), st.behind ? `Pull (${st.behind})` : "Pull"),
-                h("button", { disabled: gitBusy, class: st.ahead ? "primary" : "", onclick: () => gitAction(project, "push") }, icon("up", "sm"), st.ahead ? `Push (${st.ahead})` : "Push"),
+                iconButton("fetch", "Fetch", { disabled: gitBusy, onclick: () => gitAction(project, "fetch") }),
+                iconButton("down", st.behind ? `Pull ${plural(st.behind, "commit")}` : "Pull", { disabled: gitBusy || !st.upstream, onclick: () => gitAction(project, "pull") }),
+                iconButton("up", st.ahead ? `Push ${plural(st.ahead, "commit")}` : "Push", { disabled: gitBusy, class: st.ahead ? "primary" : "", onclick: () => gitAction(project, "push") }),
               ),
             ),
             row(
@@ -602,11 +731,85 @@
     } else if (st?.error) {
       page.append(h("section", {}, h("h2", { class: "group-title" }, "Git"), h("div", { class: "group" }, row("Repository", h("span", { class: "muted" }, st.error)))));
     }
+    const isHidden = hidden.has(project.name);
+    page.append(
+      h(
+        "div",
+        { class: "page-actions" },
+        isHidden
+          ? h("button", { onclick: () => setHidden(project, false) }, icon("eye", "sm"), "Show Project")
+          : h(
+              "button",
+              { tip: "Removes it from the sidebar and the overview while its servers are stopped. It stays under Hidden in the overview.", onclick: () => setHidden(project, true) },
+              icon("eye-off", "sm"),
+              "Hide Project",
+            ),
+      ),
+    );
     swap(view, page);
   }
 
   function row(label, ...value) {
     return h("div", { class: "row" }, h("div", { class: "label" }, label), h("div", { class: "value" }, value));
+  }
+
+  /* ——— Réglages ——— */
+
+  /** Ce qui ne change qu’en modifiant projects.json ou la Vigie : lu une fois par visite de l’écran. */
+  let config = null;
+  async function loadConfig() {
+    try {
+      config = await api.get("/api/config");
+    } catch (error) {
+      config = { error: error.message };
+    }
+    if (store.route.settings) render();
+  }
+
+  function renderSettings(view) {
+    if (!config) return swap(view, empty("gear", "Loading…"));
+    const path = (value) => h("span", { class: "mono selectable" }, pretty(value));
+    const vigie = config.error
+      ? [row("Configuration", h("span", { class: "warn-text" }, config.error))]
+      : [
+          row("Address", h("span", { class: "mono selectable" }, "https://vigie.localhost"), h("span", { class: "muted" }, ` — port ${config.port}`)),
+          row("Projects folder", path(config.root)),
+          row("Project list", path(config.file), config.example ? h("span", { class: "muted" }, " — no projects.json yet") : null),
+          row("Server logs", path(config.logs)),
+        ];
+    swap(
+      view,
+      h(
+        "div",
+        { class: "page" },
+        h("div", { class: "group" }, vigie),
+        h(
+          "div",
+          { class: "page-actions" },
+          h("button", { disabled: isPending("vigie", "restart") || !!config.error, onclick: restartVigie }, icon("restart", "sm"), isPending("vigie", "restart") ? "Restarting…" : "Restart Vigie"),
+        ),
+      ),
+    );
+  }
+
+  /** Relance la Vigie (le service launchd la redémarre), attend le nouveau processus, puis recharge la page. */
+  async function restartVigie() {
+    const before = config?.pid;
+    store.pending.add("vigie:restart");
+    render();
+    try {
+      await api.post("/api/vigie/restart");
+      for (let i = 0; i < 60; i++) {
+        await new Promise((r) => setTimeout(r, 500));
+        const next = await api.get("/api/config").catch(() => null);
+        if (next && next.pid !== before) return location.reload();
+      }
+      throw new Error("Vigie did not come back after 30 s. See logs/vigie.log.");
+    } catch (error) {
+      store.pending.delete("vigie:restart");
+      render();
+      toast(error.message, true);
+    }
   }
 
   /* ——— Modifications ——— */
@@ -647,7 +850,7 @@
     const state = ui(project.name);
     if (!st.files.length) {
       return view.replaceChildren(
-        empty("check", "Nothing to commit", "The working tree is clean.", st.ahead ? h("div", { style: "margin-top:10px" }, h("button", { class: "primary", onclick: () => gitAction(project, "push") }, icon("up", "sm"), `Push ${plural(st.ahead, "commit")}`)) : null),
+        empty("check", "Nothing to commit", "The working tree is clean.", st.ahead ? h("div", { style: "margin-top:10px" }, iconButton("up", `Push ${plural(st.ahead, "commit")}`, { class: "primary", onclick: () => gitAction(project, "push") })) : null),
       );
     }
     for (const path of [...state.unchecked]) if (!st.files.some((f) => f.path === path)) state.unchecked.delete(path);
@@ -671,7 +874,6 @@
     const master = h("input", {
       type: "checkbox",
       checked: selected > 0,
-      title: all ? "Deselect all" : "Select all",
       onchange: () => {
         state.unchecked = all ? new Set(st.files.map((f) => f.path)) : new Set();
         renderChanges(view, project);
@@ -701,7 +903,7 @@
           "div",
           {
             class: "list-item" + (state.file === f.path ? " current" : ""),
-            title: `${f.kind}${f.orig ? ` (from ${f.orig})` : ""}`,
+            tip: f.orig ? `Renamed from ${f.orig}` : null,
             onclick: () => {
               state.file = f.path;
               renderChanges(view, project);
@@ -740,12 +942,7 @@
           "div",
           { class: "row" },
           h("span", { class: "hint" }, "⌘↩ to commit"),
-          h(
-            "button",
-            { class: "primary", disabled: busy || !selected, onclick: () => commit(projectByName(project.name)) },
-            icon("commit", "sm"),
-            busy ? "Committing…" : all ? "Commit" : `Commit ${plural(selected, "file")}`,
-          ),
+          iconButton("commit", busy ? "Committing…" : all ? "Commit" : `Commit ${plural(selected, "file")}`, { class: "primary", disabled: busy || !selected, onclick: () => commit(projectByName(project.name)) }),
         ),
       ),
     );
@@ -871,14 +1068,13 @@
 
   function render(reason = "all") {
     renderNav();
-    renderFoot();
     renderToolbar();
     const view = $("view");
     const project = store.route.project && projectByName(store.route.project);
     if (!store.loaded) return view.replaceChildren(empty("history", "Loading…"));
+    if (store.route.settings) return renderSettings(view);
     if (store.route.project && !project) return view.replaceChildren(empty("warn", "Project not found", store.route.project, h("div", { style: "margin-top:10px" }, h("a", { href: "#/" }, "Back to the overview"))));
     if (!project) return renderOverview(view);
-    document.title = `${project.name} — Vigie`;
     switch (store.route.tab) {
       case "changes":
         // Servers change every two seconds: no need to rebuild the file list for them.
@@ -897,7 +1093,7 @@
   async function refreshServers() {
     try {
       const { projects } = await api.get("/api/state");
-      store.projects = projects;
+      store.projects = projects.sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base", numeric: true }));
       store.loaded = true;
       render("servers");
     } catch (error) {
@@ -932,15 +1128,14 @@
   document.addEventListener("keydown", (event) => {
     const mod = event.metaKey || event.ctrlKey;
     const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName);
-    if (mod && event.key.toLowerCase() === "f") {
-      event.preventDefault();
-      $("search").focus();
-      $("search").select();
-      return;
-    }
     if (mod && event.key.toLowerCase() === "r" && !event.shiftKey) {
       event.preventDefault();
       refreshAll();
+      return;
+    }
+    if (mod && event.key === ",") {
+      event.preventDefault();
+      location.hash = "#/settings";
       return;
     }
     if (mod && /^[1-4]$/.test(event.key) && store.route.project) {
@@ -949,12 +1144,8 @@
       return;
     }
     if (typing || mod || event.altKey) return;
-    if (event.key === "/") {
-      event.preventDefault();
-      $("search").focus();
-    } else if (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "j" || event.key === "k") {
-      const query = store.search.trim().toLowerCase();
-      const names = [null, ...store.projects.filter((p) => !query || p.name.toLowerCase().includes(query)).map((p) => p.name)];
+    if (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "j" || event.key === "k") {
+      const names = [null, ...sidebarProjects().map((p) => p.name)];
       const at = names.indexOf(store.route.project);
       const step = event.key === "ArrowDown" || event.key === "j" ? 1 : -1;
       const next = names[Math.max(0, Math.min(names.length - 1, at + step))];
@@ -963,32 +1154,16 @@
     }
   });
 
-  $("search").addEventListener("input", (event) => {
-    store.search = event.target.value;
-    renderNav();
-  });
-  $("search").addEventListener("keydown", (event) => {
-    if (event.key === "Escape") {
-      event.target.value = "";
-      store.search = "";
-      renderNav();
-      event.target.blur();
-    } else if (event.key === "Enter") {
-      const first = store.projects.find((p) => p.name.toLowerCase().includes(store.search.trim().toLowerCase()));
-      if (first) go(first.name, store.route.project ? store.route.tab : "summary");
-      event.target.blur();
-    }
-  });
-
   window.addEventListener("hashchange", () => {
     readRoute();
-    if (!store.route.project) document.title = "Vigie";
+    if (store.route.settings) loadConfig();
     $("view").scrollTop = 0;
     render();
   });
   window.addEventListener("focus", () => refreshAllGit());
 
   readRoute();
+  if (store.route.settings) loadConfig();
   render();
   refreshServers().then(refreshAllGit);
   setInterval(refreshServers, 2000);

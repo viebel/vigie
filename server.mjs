@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, resolve } from "node:path";
-import { PORT, PUBLIC_DIR, findProject, findServer, loadProjects } from "./lib/config.mjs";
+import { PORT, PUBLIC_DIR, findProject, findServer, loadProjects, vigieConfig } from "./lib/config.mjs";
 import * as git from "./lib/git.mjs";
 import { readLog, serverStates, startServer, stopPort, stopServer } from "./lib/processes.mjs";
 
@@ -23,6 +23,8 @@ const hostname = (value) => {
 const TYPES = { ".webmanifest": "application/manifest+json", ".png": "image/png", ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml" };
 
 const routes = [
+  ["GET", /^\/api\/config$/, async () => ({ ...vigieConfig(), pid: process.pid })],
+  ["POST", /^\/api\/vigie\/restart$/, async () => restartVigie()],
   ["GET", /^\/api\/state$/, async () => ({ projects: await serverStates(loadProjects()) })],
   [
     "GET",
@@ -56,6 +58,18 @@ const routes = [
   ["POST", /^\/api\/git\/([^/]+)\/pull$/, async ([name]) => git.pull(project(name).dir)],
   ["POST", /^\/api\/git\/([^/]+)\/fetch$/, async ([name]) => git.fetch(project(name).dir)],
 ];
+
+/**
+ * Sous launchd (KeepAlive), quitter suffit : le service relance la Vigie avec le code à jour.
+ * Les serveurs de dev sont détachés et survivent. Hors du service, personne ne la relancerait.
+ */
+function restartVigie() {
+  if (process.env.XPC_SERVICE_NAME !== "local.vigie") {
+    throw new Error("Vigie is not running as the local.vigie service: restart it by hand.");
+  }
+  setTimeout(() => process.exit(0), 200);
+  return { ok: true, pid: process.pid };
+}
 
 function project(name) {
   const found = findProject(name);

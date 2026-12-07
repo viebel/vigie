@@ -117,6 +117,7 @@ button.primary { background: var(--accent); color: var(--accent-text); box-shado
 button.danger { color: var(--red); }
 button.plain { background: transparent; box-shadow: none; color: var(--secondary); padding: 0 6px; }
 button.plain:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+button.square { width: 28px; padding: 0; justify-content: center; }
 a { color: var(--blue); text-decoration: none; cursor: pointer; }
 a:hover { text-decoration: underline; }
 
@@ -155,6 +156,12 @@ a:hover { text-decoration: underline; }
 .badge.amber { background: color-mix(in srgb, var(--amber) 18%, transparent); color: var(--amber); }
 .badge.blue { background: color-mix(in srgb, var(--blue) 16%, transparent); color: var(--blue); }
 
+/* Barre latérale : une seule pastille git, sans nombre ; le non-commité passe avant le non-pushé. */
+.marks { display: flex; justify-content: flex-end; width: 7px; flex: none; }
+.mark { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.mark.uncommitted { background: var(--amber); }
+.mark.unpushed { background: var(--blue); }
+
 /* ——— Barre latérale ——— */
 
 .sidebar {
@@ -167,25 +174,9 @@ a:hover { text-decoration: underline; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 14px 16px 10px; }
 .brand img { width: 30px; height: 30px; filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.25)); }
 .brand strong { display: block; font-size: 14px; letter-spacing: -0.01em; }
-.brand span { display: block; font-size: 11px; color: var(--secondary); }
-
-.search {
-  margin: 4px 12px 10px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 8px;
-  border-radius: 7px;
-  background: var(--selected);
-  color: var(--secondary);
-}
-.search input { flex: 1; min-width: 0; border: none; background: none; font: inherit; color: var(--text); outline: none; }
-.search input::placeholder { color: var(--secondary); }
-.search input::-webkit-search-cancel-button { filter: grayscale(1); }
 
 #nav { flex: 1; overflow-y: auto; padding: 0 10px 10px; }
-.nav-title { font-size: 11px; font-weight: 600; color: var(--secondary); padding: 12px 8px 4px; }
+.nav-separator { height: 1px; margin: 8px 8px; background: var(--separator); }
 .nav-item {
   display: flex;
   align-items: center;
@@ -201,17 +192,11 @@ a:hover { text-decoration: underline; }
 .nav-item[aria-current="page"] { background: var(--selected); }
 .nav-item .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-item .icon { color: var(--accent); }
-.nav-empty { color: var(--secondary); padding: 8px; font-size: 12px; }
-
-#foot {
-  border-top: 1px solid var(--separator);
-  padding: 9px 16px 11px;
-  font-size: 11px;
-  color: var(--secondary);
-  display: grid;
-  gap: 2px;
-}
-#foot b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.nav-item button.restart { height: 20px; width: 20px; padding: 0; justify-content: center; }
+.nav-item button.restart .icon { color: inherit; }
+/* Restart n’apparaît qu’au survol (ou au clavier), et reste visible pendant le redémarrage. */
+.nav-item button.restart:not(:disabled) { display: none; }
+.nav-item:hover button.restart, .nav-item:focus-visible button.restart, .nav-item button.restart:focus-visible { display: inline-flex; }
 
 /* ——— Barre d'outils ——— */
 
@@ -230,6 +215,7 @@ a:hover { text-decoration: underline; }
 }
 .toolbar .title { min-width: 0; flex: 1; }
 .toolbar h1 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.toolbar .title-line { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .toolbar .subtitle { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--secondary); white-space: nowrap; }
 .toolbar .subtitle .icon { width: 11px; height: 11px; }
 .toolbar .actions { display: flex; gap: 6px; align-items: center; }
@@ -262,9 +248,13 @@ a:hover { text-decoration: underline; }
 .table .line.end { justify-content: flex-end; }
 .table td:last-child { width: 1%; }
 button.round { width: 26px; height: 26px; padding: 0; justify-content: center; border-radius: 50%; }
+button.round .icon { width: 14px; height: 14px; }
 .muted { color: var(--secondary); }
+.dimmed { opacity: 0.5; }
 .mono { font-family: var(--mono); font-size: 12px; }
 .warn-text { color: var(--amber); }
+.usage { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.usage .sep { margin: 0 0.4em; opacity: 0.5; }
 .bad-text { color: var(--red); }
 .good-text { color: var(--green); }
 .blue-text { color: var(--blue); }
@@ -278,6 +268,7 @@ button.round { width: 26px; height: 26px; padding: 0; justify-content: center; b
 .group .row + .row { border-top: 1px solid var(--separator); }
 .group .row .label { width: 150px; flex: none; color: var(--secondary); }
 .group .row .value { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.page-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .server-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; }
 .server-head .what { flex: 1; min-width: 0; }
 .server-head .host { font-size: 14px; font-weight: 600; }
@@ -417,6 +408,27 @@ textarea {
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 #toast.bad { color: var(--red); }
 
+/* Bulle d'aide (app.js, `tip`) : jamais l'infobulle native du navigateur. */
+#tip {
+  position: fixed;
+  z-index: 10;
+  max-width: 320px;
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: var(--field);
+  color: var(--text);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.16), 0 0 0 0.5px rgba(0, 0, 0, 0.18);
+  font-size: 11px;
+  line-height: 1.35;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s;
+}
+#tip.show { opacity: 1; }
+@media (prefers-color-scheme: dark) {
+  #tip { box-shadow: 0 3px 10px rgba(0, 0, 0, 0.4), 0 0 0 0.5px rgba(255, 255, 255, 0.16); }
+}
+
 @media (max-width: 860px) {
   :root { --sidebar-width: 200px; }
   .split { grid-template-columns: 1fr; grid-template-rows: 45% 55%; }
@@ -425,5 +437,5 @@ textarea {
 
 /* Fenêtre étroite : la branche et la synchro restent visibles dans la fiche du projet. */
 @media (max-width: 1100px) {
-  .table th:nth-child(4), .table td:nth-child(4), .table th:nth-child(6), .table td:nth-child(6) { display: none; }
+  .table th:nth-child(5), .table td:nth-child(5), .table th:nth-child(7), .table td:nth-child(7) { display: none; }
 }
