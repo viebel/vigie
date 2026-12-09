@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { extname, resolve } from "node:path";
 import { PORT, PUBLIC_DIR, findProject, findServer, loadProjects, vigieConfig } from "./lib/config.mjs";
 import * as git from "./lib/git.mjs";
+import * as vercel from "./lib/vercel.mjs";
 import { readLog, serverStates, startServer, stopPort, stopServer } from "./lib/processes.mjs";
 
 /**
@@ -35,6 +36,7 @@ const routes = [
       return Object.fromEntries(projects.map((p, i) => [p.name, states[i]]));
     },
   ],
+  ["GET", /^\/api\/vercel$/, async () => vercel.states(loadProjects())],
   ["GET", /^\/api\/git\/([^/]+)$/, async ([name]) => git.status(project(name).dir)],
   ["GET", /^\/api\/diff\/([^/]+)$/, async ([name], url) => git.diff(project(name).dir, url.searchParams.get("path"))],
   ["GET", /^\/api\/show\/([^/]+)\/([0-9a-f]+)$/, async ([name, hash]) => git.show(project(name).dir, hash)],

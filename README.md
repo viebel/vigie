@@ -5,6 +5,7 @@ Vigie is a small local web app that keeps watch over the projects on your machin
 
 - **Dev servers**: see which ones are running, start, stop and restart them, and follow their output live.
 - **Git**: branch, changes and ahead/behind for every repository; browse diffs and history; commit the files you pick; fetch, pull and push.
+- **Vercel**: for every project deployed on Vercel, whether the pushed code is in production, still deploying, or failed. Vigie uses the account of the Vercel CLI (`vercel login`); nothing to configure.
 
 It looks and behaves like a desktop app (sidebar, toolbar, segmented tabs, light and dark mode), and Chrome can install it as one, with its own window and Dock icon.
 

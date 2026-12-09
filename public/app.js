@@ -129,6 +129,8 @@
   const store = {
     projects: [],
     git: {},
+    vercel: { projects: {} },
+    vercelWatch: 0,
     loaded: false,
     route: { project: null, tab: "summary" },
     filter: "all",
@@ -219,6 +221,42 @@
   }
   const stateClass = (s) => (s.state === "busy" || s.state === "crashed" ? "bad-text" : s.state === "starting" ? "warn-text" : "muted");
 
+  /* ——— Vercel ——— */
+
+  /** Les projets Vercel d’un projet : un dépôt peut en servir plusieurs (tserouf et tserufim). */
+  const deploysOf = (p) => store.vercel.projects?.[p.name] ?? [];
+  const short = (sha) => (sha ? sha.slice(0, 7) : "?");
+  const deploying = (v) => v.status === "building" || Boolean(v.newer);
+
+  /** Où en est le code poussé : la pastille, le texte et la bulle qui dit quel commit sert la production. */
+  function deployView(v) {
+    const d = v.deployment;
+    const prod = v.production;
+    const remote = v.branch ? `origin/${v.branch}` : null;
+    const live = prod ? `Production runs ${short(prod.sha)}${prod.message ? ` “${prod.message}”` : ""}, deployed ${ago(prod.ready ?? prod.created)}.` : "Nothing in production.";
+    const building = d && v.status === "building" ? d : v.newer;
+    if (building) {
+      const what = building.state === "QUEUED" ? "Queued" : "Deploying…";
+      return { dot: "starting", cls: "warn-text", text: `${what} ${since(Date.now() / 1000 - building.created)}`, tip: `${short(building.sha)}${building.message ? ` “${building.message}”` : ""}. ${live}` };
+    }
+    switch (v.status) {
+      case "live":
+        return { dot: "running", cls: "muted", text: "Deployed", tip: v.pushed ? `${remote} (${v.pushed}) is in production, since ${ago(prod.ready ?? prod.created)}.` : live };
+      case "failed":
+        return { dot: "bad", cls: "bad-text", text: "Deploy failed", tip: `The build of ${short(d.sha)} failed. ${live}` };
+      case "canceled":
+        return { dot: "warn", cls: "warn-text", text: "Deploy canceled", tip: `The deployment of ${short(d.sha)} was canceled. ${live}` };
+      case "ready":
+        return { dot: "warn", cls: "warn-text", text: "Built, not in production", tip: `${remote} (${v.pushed}) is built, but production serves another deployment (rollback or manual promotion). ${live}` };
+      case "behind":
+        return { dot: "warn", cls: "warn-text", text: v.behind ? `${plural(v.behind, "commit")} not deployed` : "Not deployed", tip: `Vercel has no deployment of ${remote} (${v.pushed}). ${live}` };
+      default:
+        return prod
+          ? { dot: "running", cls: "muted", text: "Deployed", tip: `${v.git ? "" : "Deployed without git (vercel deploy). "}${live}` }
+          : { dot: "none", cls: "muted", text: "No deployment", tip: null };
+    }
+  }
+
   /* Projets masqués : un choix d’affichage de cette page, gardé dans le navigateur, pas dans projects.json.
      Un projet masqué reparaît, estompé, tant qu’un de ses serveurs tourne : rien ne tourne sans se voir. */
   const hidden = new Set(JSON.parse(localStorage.getItem("vigie.hidden") ?? "[]"));
@@ -290,6 +328,8 @@
       async () => {
         const result = await api.post(`/api/git/${enc(project.name)}/${what}`);
         store.outputs.set(project.name, result);
+        // Vercel reçoit le push quelques secondes plus tard : on le suit de près pendant deux minutes.
+        if (what === "push" && result.ok && deploysOf(project).length) watchVercel();
         toast(result.ok ? `${project.name}: ${what} done.` : `${project.name}: ${what} failed.`, !result.ok);
       },
       () => refreshGit(project.name),
@@ -398,6 +438,11 @@
           h(
             "span",
             { class: "marks" },
+            deploysOf(p).some(deploying)
+              ? h("span", { class: "mark deploying", tip: "Deploying on Vercel" })
+              : deploysOf(p).some((v) => v.status === "failed")
+                ? h("span", { class: "mark failed", tip: "The last Vercel deployment failed" })
+                : null,
             changes
               ? h("span", { class: "mark uncommitted", tip: "Uncommitted changes", "aria-label": "Uncommitted changes" })
               : st?.ahead
@@ -517,6 +562,8 @@
       swap(view, empty("check", "Nothing here", "No project matches this filter."));
       return;
     }
+    // Sans compte Vercel (ou sans projet déployé), la colonne n’apparaît pas.
+    const onVercel = Object.keys(store.vercel.projects ?? {}).length > 0;
     swap(
       view,
       h(
@@ -525,7 +572,7 @@
         h(
           "thead",
           {},
-          h("tr", {}, ["Project", "Server", "Status", "Resources", "Branch", "Changes", "Sync", ""].map((t) => h("th", {}, t))),
+          h("tr", {}, ["Project", "Server", "Status", "Resources", "Branch", "Changes", "Sync", onVercel ? "Vercel" : null, ""].filter((t) => t != null).map((t) => h("th", {}, t))),
         ),
         h(
           "tbody",
@@ -580,6 +627,24 @@
               h("td", {}, h("div", { class: "line mono" }, st?.branch ?? h("span", { class: "muted" }, st?.error ? "no repo" : ""))),
               h("td", {}, h("div", { class: "line" }, changes ? h("span", { class: "warn-text" }, plural(changes, "file")) : st?.error ? "" : h("span", { class: "muted" }, "clean"))),
               h("td", {}, h("div", { class: "line" }, syncText(st))),
+              onVercel && h(
+                "td",
+                {},
+                h(
+                  "div",
+                  { class: "stack" },
+                  deploysOf(p).map((v, _, all) => {
+                    const view = deployView(v);
+                    return h(
+                      "div",
+                      { class: "line" },
+                      h("span", { class: `dot ${view.dot}` }),
+                      all.length > 1 ? h("span", {}, v.name) : null,
+                      h("span", { class: view.cls, tip: view.tip }, view.text),
+                    );
+                  }),
+                ),
+              ),
               h(
                 "td",
                 { onclick: (e) => e.stopPropagation() },
@@ -731,6 +796,52 @@
     } else if (st?.error) {
       page.append(h("section", {}, h("h2", { class: "group-title" }, "Git"), h("div", { class: "group" }, row("Repository", h("span", { class: "muted" }, st.error)))));
     }
+    const deploys = deploysOf(project);
+    if (deploys.length) {
+      page.append(
+        h(
+          "section",
+          {},
+          h("h2", { class: "group-title" }, "Vercel"),
+          deploys.map((v) => {
+            const view = deployView(v);
+            const d = v.deployment;
+            const prod = v.production;
+            const commit = (x) => [
+              h("a", { href: x.url, target: "_blank", rel: "noopener" }, x.message ?? short(x.sha)),
+              h("span", { class: "muted" }, ` — `, x.sha ? h("span", { class: "mono" }, short(x.sha)) : null, `${x.sha ? " · " : ""}${ago(x.ready ?? x.created)}`),
+            ];
+            const pending = v.newer ?? (d && d.id !== prod?.id ? d : null);
+            return h(
+              "div",
+              { class: "group", style: "margin-bottom:12px" },
+              h(
+                "div",
+                { class: "server-head" },
+                h("span", { class: `dot ${view.dot}` }),
+                h(
+                  "div",
+                  { class: "what" },
+                  h(
+                    "div",
+                    { class: "host" },
+                    v.domain ? h("a", { href: `https://${v.domain}`, target: "_blank", rel: "noopener" }, `https://${v.domain}`) : v.name,
+                    v.domain && v.name !== project.name ? h("span", { class: "muted" }, ` — ${v.name}`) : null,
+                  ),
+                  h("div", { class: `state ${view.cls}`, tip: view.tip }, view.text),
+                ),
+                v.dashboard
+                  ? h("div", { class: "buttons" }, h("button", { class: "plain", tip: `Open ${v.name} on vercel.com`, onclick: () => window.open(v.dashboard, "_blank", "noopener") }, icon("open")))
+                  : null,
+              ),
+              v.pushed ? row("Pushed", h("span", { class: "mono" }, `origin/${v.branch}`), h("span", { class: "muted" }, " — ", h("span", { class: "mono" }, v.pushed))) : null,
+              pending ? row(pending.state === "READY" ? "Built" : pending.state === "ERROR" ? "Failed" : pending.state === "CANCELED" ? "Canceled" : "Deploying", commit(pending)) : null,
+              row("Production", prod ? commit(prod) : h("span", { class: "muted" }, "none")),
+            );
+          }),
+        ),
+      );
+    }
     const isHidden = hidden.has(project.name);
     page.append(
       h(
@@ -776,6 +887,14 @@
           row("Projects folder", path(config.root)),
           row("Project list", path(config.file), config.example ? h("span", { class: "muted" }, " — no projects.json yet") : null),
           row("Server logs", path(config.logs)),
+          row(
+            "Vercel",
+            store.vercel.error
+              ? h("span", { class: "warn-text" }, store.vercel.error)
+              : store.vercel.user
+                ? [store.vercel.user, h("span", { class: "muted" }, " — the account of the Vercel CLI")]
+                : h("span", { class: "muted" }, "…"),
+          ),
         ];
     swap(
       view,
@@ -1078,10 +1197,10 @@
     switch (store.route.tab) {
       case "changes":
         // Servers change every two seconds: no need to rebuild the file list for them.
-        if (reason === "servers" && view.querySelector(".split")) return;
+        if ((reason === "servers" || reason === "vercel") && view.querySelector(".split")) return;
         return renderChanges(view, project, { reloadDiff: reason === "git" });
       case "history":
-        if (reason === "servers" && view.querySelector(".split")) return;
+        if ((reason === "servers" || reason === "vercel") && view.querySelector(".split")) return;
         return renderHistory(view, project);
       case "log":
         return renderJournal(view, project);
@@ -1119,8 +1238,26 @@
     }
   }
 
+  /** Toutes les 20 s ; toutes les 4 s pendant un déploiement, et dans les deux minutes qui suivent un push. */
+  let vercelTimer;
+  async function refreshVercel() {
+    clearTimeout(vercelTimer);
+    try {
+      store.vercel = await api.get("/api/vercel");
+    } catch (error) {
+      store.vercel = { error: error.message, projects: {} };
+    }
+    render("vercel");
+    const busy = Object.values(store.vercel.projects ?? {}).flat().some(deploying) || Date.now() < store.vercelWatch;
+    vercelTimer = setTimeout(refreshVercel, busy ? 4000 : 20000);
+  }
+  function watchVercel() {
+    store.vercelWatch = Date.now() + 120000;
+    vercelTimer = (clearTimeout(vercelTimer), setTimeout(refreshVercel, 3000));
+  }
+
   function refreshAll() {
-    return Promise.all([refreshServers(), refreshAllGit()]).then(() => toast("Up to date."));
+    return Promise.all([refreshServers(), refreshAllGit(), refreshVercel()]).then(() => toast("Up to date."));
   }
 
   /* ——— Clavier ——— */
@@ -1165,7 +1302,7 @@
   readRoute();
   if (store.route.settings) loadConfig();
   render();
-  refreshServers().then(refreshAllGit);
+  refreshServers().then(() => Promise.all([refreshAllGit(), refreshVercel()]));
   setInterval(refreshServers, 2000);
   setInterval(refreshAllGit, 15000);
   setInterval(() => {
